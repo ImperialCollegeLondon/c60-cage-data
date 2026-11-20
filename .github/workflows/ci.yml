@@ -1,9 +1,16 @@
 name: CI SupraShare
 
-on: [push, pull_request]
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    branches: [develop]
+
+permissions:
+  contents: read
+  packages: write
 
 jobs:
-
   qa:
     runs-on: ubuntu-latest
 
@@ -18,27 +25,30 @@ jobs:
     steps:
       - uses: actions/checkout@v2
 
-      - name: Micromamba setup
-        uses: mamba-org/provision-with-micromamba@main
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
-          cache-env: true
-          micromamba-version: 0.24.0
-          environment-name: c60-cage-data
+          python-version: '3.12'
+
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then python -m pip install -r requirements.txt; fi
+          if [ -f pyproject.toml ] || [ -f setup.py ] || [ -f setup.cfg ]; then python -m pip install -e .; fi
+          python -m pip install pytest
 
       - name: Run tests
-        shell: bash -l {0}
-        run: |
-          pytest -v 
+        run: python -m pytest -v
 
   publish:
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'push'
     needs: test
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout
         uses: actions/checkout@v2
-        
+
       - name: Login to GitHub Container Registry
         uses: docker/login-action@v1
         with:
@@ -51,6 +61,9 @@ jobs:
         uses: docker/metadata-action@v3
         with:
           images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=ref,event=branch
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/develop' }}
 
       - name: Build and push Docker image
         uses: docker/build-push-action@v2
